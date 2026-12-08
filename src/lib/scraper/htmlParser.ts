@@ -67,9 +67,13 @@ export function parseHtmlContent(
         break;
       }
     }
-  } else {
+    if (!blocked && (statusCode === 403 || statusCode === 429)) {
+      blocked = true;
+      blockReason = `Target site blocked automated access (HTTP ${statusCode} — WAF / bot protection).`;
+    }
+  } else if (statusCode >= 200 && statusCode < 300) {
     // Even on 200, check title/short body for explicit challenge pages
-    if (/just a moment|attention required|access denied|verify you are human/i.test(title)) {
+    if (/just a moment|attention required|access denied|verify you are human|pardon the interruption/i.test(title)) {
       blocked = true;
       blockReason = `Target site returned an access/verification gate ("${title}")`;
     }

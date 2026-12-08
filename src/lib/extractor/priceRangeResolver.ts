@@ -16,7 +16,54 @@ interface EventSignals {
   date: string | null;
   currency: string;
   tmEventId: string | null;
+  sourceDomain: string;
+  hasEventContext: boolean;
 }
+
+const JUNK_TITLES =
+  /^(access denied|just a moment|attention required|pardon the interruption|404|not found|error|example domain|ticketmaster|untitled page|robot|captcha|blocked)$/i;
+
+const KNOWN_CITIES = [
+  "new york",
+  "manhattan",
+  "brooklyn",
+  "los angeles",
+  "inglewood",
+  "san francisco",
+  "las vegas",
+  "london",
+  "miami",
+  "miami gardens",
+  "chicago",
+  "boston",
+  "toronto",
+  "sydney",
+  "dallas",
+  "arlington",
+  "houston",
+  "atlanta",
+  "seattle",
+  "denver",
+  "austin",
+  "nashville",
+  "philadelphia",
+  "phoenix",
+  "manchester",
+  "dublin",
+  "paris",
+  "berlin",
+  "amsterdam",
+  "melbourne",
+  "vancouver",
+  "montreal",
+  "orlando",
+  "tampa",
+  "detroit",
+  "minneapolis",
+  "charlotte",
+  "san diego",
+  "washington",
+];
 
 function toNum(v: unknown): number | null {
   if (typeof v === "number" && Number.isFinite(v) && v > 0) return v;
@@ -41,6 +88,14 @@ function formatRange(min: number, max: number, currency: string): string {
     return `${sym}${Math.round(min).toLocaleString()}`;
   }
   return `${sym}${Math.round(min).toLocaleString()} - ${sym}${Math.round(max).toLocaleString()}`;
+}
+
+function isValidEntityName(name: string | null | undefined): boolean {
+  if (!name) return false;
+  const trimmed = name.trim();
+  if (trimmed.length < 3) return false;
+  if (JUNK_TITLES.test(trimmed)) return false;
+  return true;
 }
 
 /**
@@ -70,7 +125,6 @@ function extractFromStructuredData(
       state.currency = obj.currency.trim().toUpperCase().slice(0, 3);
     }
 
-    // Schema.org AggregateOffer / Offer
     const low = toNum(obj.lowPrice) ?? toNum(obj.minPrice) ?? toNum(obj.min);
     const high = toNum(obj.highPrice) ?? toNum(obj.maxPrice) ?? toNum(obj.max);
     const single = toNum(obj.price);
@@ -79,7 +133,6 @@ function extractFromStructuredData(
     if (high !== null) prices.push(high);
     if (single !== null && low === null && high === null) prices.push(single);
 
-    // Ticketmaster Discovery API legacy / partner priceRanges array
     if (Array.isArray(obj.priceRanges) && obj.priceRanges.length > 0) {
       state.sourceKind = "direct-api";
       for (const pr of obj.priceRanges) {
@@ -182,13 +235,12 @@ function extractFromRecords(
 }
 
 /**
- * Extract event/item signals from URL slug (e.g. Ticketmaster URLs), page metadata, or extracted records
+ * Extract real event/item signals from URL slug, Ticketmaster API JSON, or fetched page (never from error/block titles).
  */
 function parseSignals(
   url: string,
   page: FetchedPage | null,
-  records: ExtractedRecord[],
-  prompt: string
+  records: ExtractedRecord[]
 ): EventSignals {
   const signals: EventSignals = {
     name: null,
@@ -200,35 +252,100 @@ function parseSignals(
     date: null,
     currency: "USD",
     tmEventId: null,
+    sourceDomain: "",
+    hasEventContext: false,
   };
 
-  // Parse Ticketmaster URL slug & event ID
   try {
     const parsed = new URL(url);
     const host = parsed.hostname.toLowerCase();
+    signals.sourceDomain = host;
+
     if (host.endsWith(".co.uk")) signals.currency = "GBP";
-    else if (host.endsWith(".eu") || host.endsWith(".de") || host.endsWith(".fr") || host.endsWith(".ie")) {
+    else if (
+      host.endsWith(".eu") ||
+      host.endsWith(".de") ||
+      host.endsWith(".fr") ||
+      host.endsWith(".ie") ||
+      host.endsWith(".nl") ||
+      host.endsWith(".es")
+    ) {
       signals.currency = "EUR";
     } else if (host.endsWith(".ca")) signals.currency = "CAD";
     else if (host.endsWith(".com.au")) signals.currency = "AUD";
 
+    const isTicketingDomain =
+      /(ticketmaster|livenation|stubhub|seatgeek|vividseats|axs|eventbrite|dice\.fm|ticketweb)/i.test(
+        host
+      );
+
     const pathParts = parsed.pathname.split("/").filter(Boolean);
     const eventIdx = pathParts.findIndex((p) => p.toLowerCase() === "event");
+    const artistIdx = pathParts.findIndex((p) => p.toLowerCase() === "artist");
+
     if (eventIdx >= 0 && pathParts[eventIdx + 1]) {
       signals.tmEventId = pathParts[eventIdx + 1];
+      signals.hasEventContext = true;
     }
+
     if (eventIdx > 0) {
-      const slug = pathParts[eventIdx - 1];
+      const slug = decodeURIComponent(pathParts[eventIdx - 1]);
       const dateMatch = slug.match(/(\d{2}-\d{2}-\d{4}|\d{4}-\d{2}-\d{2})/);
       if (dateMatch) signals.date = dateMatch[1];
       const cleanSlug = slug
         .replace(/(\d{2}-\d{2}-\d{4}|\d{4}-\d{2}-\d{2})/, "")
         .replace(/-/g, " ")
+        .replace(/\s+/g, " ")
         .trim();
-      if (cleanSlug) signals.name = cleanSlug;
+      if (isValidEntityName(cleanSlug)) {
+        signals.name = cleanSlug;
+        signals.hasEventContext = true;
+      }
+    } else if (artistIdx > 0 && isTicketingDomain) {
+      const slug = decodeURIComponent(pathParts[artistIdx - 1])
+        .replace(/-tickets$/i, "")
+        .replace(/-/g, " ")
+        .trim();
+      if (isValidEntityName(slug)) {
+        signals.name = slug;
+        signals.hasEventContext = true;
+      }
+    }
+
+    // Detect city from slug if present
+    if (signals.name) {
+      const lower = signals.name.toLowerCase();
+      for (const city of KNOWN_CITIES) {
+        if (lower.includes(city)) {
+          signals.city = city
+            .split(" ")
+            .map((w) => w[0].toUpperCase() + w.slice(1))
+            .join(" ");
+          break;
+        }
+      }
+      if (isTicketingDomain && !signals.category) {
+        if (
+          /\b(nfl|nba|mlb|nhl|mls|ufc|wwe|fc|united|lakers|yankees|celtics|cowboys|vs\.?|game|match|cup|bowl)\b/i.test(
+            lower
+          )
+        ) {
+          signals.category = "Sports";
+        } else if (
+          /\b(broadway|musical|theatre|theater|ballet|opera|symphony|comedy|stand up|cirque)\b/i.test(
+            lower
+          )
+        ) {
+          signals.category = "Arts & Theatre";
+        } else if (/\b(festival|coachella|lollapalooza|pass)\b/i.test(lower)) {
+          signals.category = "Festival";
+        } else {
+          signals.category = "Music / Live Event";
+        }
+      }
     }
   } catch {
-    // ignore URL parse error
+    // ignore invalid URL parse
   }
 
   // Pull from Ticketmaster Discovery API JSON if rawJson is present
@@ -240,7 +357,10 @@ function parseSignals(
     ) as Record<string, unknown> | undefined;
 
     if (ev && typeof ev === "object") {
-      if (typeof ev.name === "string") signals.name = ev.name;
+      if (typeof ev.name === "string" && isValidEntityName(ev.name)) {
+        signals.name = ev.name;
+        signals.hasEventContext = true;
+      }
       const dates = ev.dates as { start?: { localDate?: string } } | undefined;
       if (dates?.start?.localDate) signals.date = dates.start.localDate;
       const cls = Array.isArray(ev.classifications)
@@ -251,8 +371,9 @@ function parseSignals(
         : undefined;
       if (cls?.segment?.name) signals.category = cls.segment.name;
       if (cls?.genre?.name) signals.genre = cls.genre.name;
-      const venues = (ev._embedded as { venues?: Array<Record<string, unknown>> } | undefined)
-        ?.venues;
+      const venues = (
+        ev._embedded as { venues?: Array<Record<string, unknown>> } | undefined
+      )?.venues;
       const v0 = venues?.[0];
       if (v0) {
         if (typeof v0.name === "string") signals.venue = v0.name;
@@ -264,32 +385,41 @@ function parseSignals(
     }
   }
 
-  // Pull from page title or extracted records
-  if (!signals.name && page?.title) {
-    signals.name = page.title.replace(/\s*\|\s*Ticketmaster.*$/i, "").trim();
-  }
-  const first = records[0];
-  if (first) {
-    if (!signals.name && typeof first.name === "string") signals.name = first.name;
-    if (!signals.venue && typeof first.venue === "string") signals.venue = first.venue;
-    if (!signals.venue && typeof first.location === "string") signals.venue = first.location;
-    if (!signals.city && typeof first.city === "string") signals.city = first.city;
-    if (!signals.category && typeof first.category === "string") signals.category = first.category;
-    if (!signals.genre && typeof first.genre === "string") signals.genre = first.genre;
-    if (!signals.date && typeof first.date === "string") signals.date = first.date;
-  }
+  // Only inspect page title & records if the page was NOT blocked
+  if (page && !page.blocked) {
+    const cleanedTitle = page.title
+      .replace(/\s*\|\s*Ticketmaster.*$/i, "")
+      .replace(/\s*-\s*Tickets.*$/i, "")
+      .trim();
+    if (!signals.name && isValidEntityName(cleanedTitle)) {
+      signals.name = cleanedTitle;
+    }
 
-  // Detect category/city hints from combined context text
-  const combined = `${signals.name || ""} ${signals.venue || ""} ${page?.title || ""} ${prompt}`.toLowerCase();
-  if (!signals.category) {
-    if (/\b(nfl|nba|mlb|nhl|mls|ufc|fc|united|lakers|yankees|stadium|vs\.?|game|match|cup)\b/.test(combined)) {
-      signals.category = "Sports";
-    } else if (/\b(broadway|musical|theatre|theater|ballet|opera|symphony|comedy|stand-up)\b/.test(combined)) {
-      signals.category = "Arts & Theatre";
-    } else if (/\b(festival|coachella|lollapalooza|pass|3-day)\b/.test(combined)) {
-      signals.category = "Festival";
-    } else if (/\b(tour|concert|live|arena|tickets|ticketmaster|music)\b/.test(combined)) {
-      signals.category = "Music";
+    const first = records[0];
+    if (first) {
+      if (
+        !signals.name &&
+        typeof first.name === "string" &&
+        isValidEntityName(first.name)
+      ) {
+        signals.name = first.name;
+      }
+      if (!signals.venue && typeof first.venue === "string") {
+        signals.venue = first.venue;
+        signals.hasEventContext = true;
+      }
+      if (!signals.venue && typeof first.location === "string") {
+        signals.venue = first.location;
+        signals.hasEventContext = true;
+      }
+      if (!signals.city && typeof first.city === "string") signals.city = first.city;
+      if (!signals.category && typeof first.category === "string")
+        signals.category = first.category;
+      if (!signals.genre && typeof first.genre === "string") signals.genre = first.genre;
+      if (!signals.date && typeof first.date === "string") {
+        signals.date = first.date;
+        signals.hasEventContext = true;
+      }
     }
   }
 
@@ -297,7 +427,7 @@ function parseSignals(
 }
 
 /**
- * Optional official enrichment: Ticketmaster Discovery API v2 (free tier still gives venue, city, segment, genre, date)
+ * Optional official enrichment: Ticketmaster Discovery API v2
  */
 async function enrichFromTicketmasterDiscovery(
   signals: EventSignals,
@@ -316,7 +446,10 @@ async function enrichFromTicketmasterDiscovery(
     if (!res.ok) return signals;
     const ev = (await res.json()) as Record<string, unknown>;
     const updated = { ...signals };
-    if (typeof ev.name === "string") updated.name = ev.name;
+    if (typeof ev.name === "string" && isValidEntityName(ev.name)) {
+      updated.name = ev.name;
+      updated.hasEventContext = true;
+    }
     const dates = ev.dates as { start?: { localDate?: string } } | undefined;
     if (dates?.start?.localDate) updated.date = dates.start.localDate;
     const cls = Array.isArray(ev.classifications)
@@ -327,8 +460,9 @@ async function enrichFromTicketmasterDiscovery(
       : undefined;
     if (cls?.segment?.name) updated.category = cls.segment.name;
     if (cls?.genre?.name) updated.genre = cls.genre.name;
-    const venues = (ev._embedded as { venues?: Array<Record<string, unknown>> } | undefined)
-      ?.venues;
+    const venues = (
+      ev._embedded as { venues?: Array<Record<string, unknown>> } | undefined
+    )?.venues;
     const v0 = venues?.[0];
     if (v0) {
       if (typeof v0.name === "string") updated.venue = v0.name;
@@ -351,12 +485,12 @@ async function lookupCrossMarketSeatGeek(
   clientId?: string
 ): Promise<PriceRangeResolution | null> {
   const key = clientId || process.env.SEATGEEK_CLIENT_ID;
-  if (!key || !signals.name) return null;
+  if (!key || !isValidEntityName(signals.name)) return null;
 
   try {
     const params = new URLSearchParams({
       client_id: key,
-      q: signals.name.slice(0, 80),
+      q: (signals.name || "").slice(0, 80),
       per_page: "5",
     });
     if (signals.city) params.set("venue.city", signals.city);
@@ -399,7 +533,7 @@ async function lookupCrossMarketSeatGeek(
       formatted: formatRange(minPrice, maxPrice, "USD"),
       source: "cross-market:seatgeek",
       confidence: "high",
-      notes: `Resolved via live SeatGeek secondary-market listing stats for "${matched.title}" (${matched.stats.listing_count ?? "multiple"} active listings).`,
+      notes: `Live secondary-market price range from SeatGeek for "${matched.title}" (${matched.stats.listing_count ?? "multiple"} active listings).`,
       parametersUsed: {
         matchedEvent: matched.title || signals.name,
         averagePrice: matched.stats.average_price ?? null,
@@ -413,7 +547,7 @@ async function lookupCrossMarketSeatGeek(
 }
 
 /**
- * Stage 4A: AI-Powered Parameter PriceRange Predictor (when an LLM API key is configured)
+ * Stage 4A: AI-Powered Parameter PriceRange Predictor (requires real event context + configured AI key)
  */
 async function predictWithAI(
   signals: EventSignals,
@@ -423,47 +557,34 @@ async function predictWithAI(
     model?: string;
     baseUrl?: string;
   }
-): Promise<PriceRangeResolution | null> {
+): Promise<{ resolution: PriceRangeResolution | null; aiError?: string }> {
   const active = resolveActiveAIProvider(aiConfig);
-  if (active.provider === "heuristic" || !active.apiKey) return null;
+  if (active.provider === "heuristic" || !active.apiKey) {
+    return { resolution: null };
+  }
 
-  const prompt = `Estimate the realistic primary + market ticket priceRange for this event using its venue tier, market/city cost, category/genre, and event timing.
+  if (!signals.hasEventContext || !isValidEntityName(signals.name)) {
+    return { resolution: null };
+  }
+
+  const prompt = `You are a live-event ticket pricing analyst. Estimate a realistic primary/resale ticket priceRange ONLY if the event parameters below identify a real recognizable event, artist, sports team, or venue. If the parameters are too vague or not a real ticketed event, return {"minPrice":null,"maxPrice":null,"reasoning":"Insufficient event details"}.
 Return ONLY valid JSON:
-{
-  "minPrice": <number>,
-  "maxPrice": <number>,
-  "currency": "${signals.currency}",
-  "confidence": "medium" | "low",
-  "reasoning": "1 concise sentence citing venue tier, city market, and category factors."
-}
+{"minPrice":<number|null>,"maxPrice":<number|null>,"currency":"${signals.currency}","confidence":"medium"|"low","reasoning":"1 short sentence citing artist/event tier, venue, and city."}
 
 EVENT PARAMETERS:
-${JSON.stringify(signals, null, 2)}`;
+${JSON.stringify({
+  name: signals.name,
+  venue: signals.venue,
+  city: signals.city,
+  category: signals.category,
+  genre: signals.genre,
+  date: signals.date,
+  domain: signals.sourceDomain,
+})}`;
 
   try {
     let raw = "";
-    if (active.provider === "gemini") {
-      const model = active.model || "gemini-2.5-flash";
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-          model
-        )}:generateContent?key=${encodeURIComponent(active.apiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
-          }),
-          signal: AbortSignal.timeout(10000),
-        }
-      );
-      if (!res.ok) return null;
-      const d = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      raw = d.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    } else if (active.provider === "groq" || active.provider === "openai") {
+    if (active.provider === "groq" || active.provider === "openai") {
       const endpoint = `${(active.baseUrl || "https://api.openai.com/v1").replace(
         /\/$/,
         ""
@@ -475,7 +596,9 @@ ${JSON.stringify(signals, null, 2)}`;
           Authorization: `Bearer ${active.apiKey}`,
         },
         body: JSON.stringify({
-          model: active.model || (active.provider === "groq" ? "llama-3.1-8b-instant" : "gpt-4o-mini"),
+          model:
+            active.model ||
+            (active.provider === "groq" ? "llama-3.1-8b-instant" : "gpt-4o-mini"),
           temperature: 0.2,
           max_tokens: 220,
           response_format: { type: "json_object" },
@@ -483,11 +606,43 @@ ${JSON.stringify(signals, null, 2)}`;
         }),
         signal: AbortSignal.timeout(10000),
       });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        return {
+          resolution: null,
+          aiError: `${active.provider} HTTP ${res.status}`,
+        };
+      }
       const d = (await res.json()) as {
         choices?: Array<{ message?: { content?: string } }>;
       };
       raw = d.choices?.[0]?.message?.content || "";
+    } else if (active.provider === "gemini") {
+      const model = active.model || "gemini-2.5-flash";
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          model
+        )}:generateContent?key=${encodeURIComponent(active.apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0.2,
+              maxOutputTokens: 220,
+              responseMimeType: "application/json",
+            },
+          }),
+          signal: AbortSignal.timeout(10000),
+        }
+      );
+      if (!res.ok) {
+        return { resolution: null, aiError: `gemini HTTP ${res.status}` };
+      }
+      const d = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      raw = d.candidates?.[0]?.content?.parts?.[0]?.text || "";
     } else if (active.provider === "anthropic") {
       const res = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
@@ -498,13 +653,15 @@ ${JSON.stringify(signals, null, 2)}`;
         },
         body: JSON.stringify({
           model: active.model || "claude-3-5-haiku-latest",
-          max_tokens: 400,
+          max_tokens: 220,
           temperature: 0.2,
           messages: [{ role: "user", content: prompt }],
         }),
         signal: AbortSignal.timeout(10000),
       });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        return { resolution: null, aiError: `anthropic HTTP ${res.status}` };
+      }
       const d = (await res.json()) as {
         content?: Array<{ type?: string; text?: string }>;
       };
@@ -517,8 +674,8 @@ ${JSON.stringify(signals, null, 2)}`;
     const parsed = JSON.parse(
       first !== -1 && last > first ? cleaned.slice(first, last + 1) : cleaned
     ) as {
-      minPrice?: number;
-      maxPrice?: number;
+      minPrice?: number | null;
+      maxPrice?: number | null;
       currency?: string;
       confidence?: "medium" | "low";
       reasoning?: string;
@@ -526,45 +683,68 @@ ${JSON.stringify(signals, null, 2)}`;
 
     const minPrice = toNum(parsed.minPrice);
     const maxPrice = toNum(parsed.maxPrice);
-    if (minPrice === null || maxPrice === null) return null;
+    if (minPrice === null || maxPrice === null) {
+      return { resolution: null };
+    }
+
     const currency = parsed.currency || signals.currency;
+    const lo = Math.min(minPrice, maxPrice);
+    const hi = Math.max(minPrice, maxPrice);
 
     return {
-      minPrice: Math.min(minPrice, maxPrice),
-      maxPrice: Math.max(minPrice, maxPrice),
-      currency,
-      formatted: formatRange(
-        Math.min(minPrice, maxPrice),
-        Math.max(minPrice, maxPrice),
-        currency
-      ),
-      source: "predicted-ai",
-      confidence: parsed.confidence === "medium" ? "medium" : "low",
-      notes: `Estimated via ${active.provider} using event parameters: ${
-        parsed.reasoning || "venue tier, market, and category benchmarks."
-      }`,
-      parametersUsed: {
-        name: signals.name,
-        category: signals.category,
-        genre: signals.genre,
-        venue: signals.venue,
-        city: signals.city,
-        date: signals.date,
+      resolution: {
+        minPrice: lo,
+        maxPrice: hi,
+        currency,
+        formatted: formatRange(lo, hi, currency),
+        source: "predicted-ai",
+        confidence: parsed.confidence === "medium" ? "medium" : "low",
+        notes: `AI estimate (${active.provider}/${active.model}): ${
+          parsed.reasoning || "Based on event, venue, and city parameters."
+        }`,
+        parametersUsed: {
+          name: signals.name,
+          category: signals.category,
+          venue: signals.venue,
+          city: signals.city,
+          date: signals.date,
+        },
       },
     };
-  } catch {
-    return null;
+  } catch (err) {
+    return {
+      resolution: null,
+      aiError: err instanceof Error ? err.message : "AI prediction failed",
+    };
   }
 }
 
 /**
- * Stage 4B: Deterministic Parametric PriceRange Predictor (zero API keys required)
+ * Stage 4B: Parametric Predictor — ONLY runs when sufficient concrete event parameters exist
+ * (never fabricates a $35 guess for bare/unknown/non-event URLs).
  */
-function predictParametrically(signals: EventSignals): PriceRangeResolution {
-  // Base ranges by category (USD equivalent)
-  const category = (signals.category || "General").toLowerCase();
-  let baseMin = 35;
-  let baseMax = 160;
+function predictParametricallyIfSupported(
+  signals: EventSignals
+): PriceRangeResolution | null {
+  if (!signals.hasEventContext || !isValidEntityName(signals.name)) {
+    return null;
+  }
+
+  // Require concrete event signals beyond just a name (at least category + one of venue/city/date)
+  const detailCount = [
+    signals.category,
+    signals.venue,
+    signals.city,
+    signals.date,
+  ].filter(Boolean).length;
+
+  if (detailCount < 2) {
+    return null;
+  }
+
+  const category = (signals.category || "").toLowerCase();
+  let baseMin = 45;
+  let baseMax = 220;
 
   if (category.includes("festival")) {
     baseMin = 120;
@@ -580,7 +760,6 @@ function predictParametrically(signals: EventSignals): PriceRangeResolution {
     baseMax = 240;
   }
 
-  // Venue capacity tier multiplier
   const venueText = `${signals.venue || ""} ${signals.name || ""}`.toLowerCase();
   let venueTier = "Standard Venue";
   let venueMultiplier = 1.0;
@@ -588,7 +767,9 @@ function predictParametrically(signals: EventSignals): PriceRangeResolution {
   if (/\b(stadium|dome|field|park|bowl|sofi|metlife|wembley|at&t)\b/.test(venueText)) {
     venueTier = "Stadium";
     venueMultiplier = 1.45;
-  } else if (/\b(arena|center|centre|garden|msg|o2|forum|pavilion|amphitheat)\b/.test(venueText)) {
+  } else if (
+    /\b(arena|center|centre|garden|msg|o2|forum|pavilion|amphitheat)\b/.test(venueText)
+  ) {
     venueTier = "Arena / Amphitheatre";
     venueMultiplier = 1.25;
   } else if (/\b(theat|hall|opera|playhouse|auditorium)\b/.test(venueText)) {
@@ -599,7 +780,6 @@ function predictParametrically(signals: EventSignals): PriceRangeResolution {
     venueMultiplier = 0.65;
   }
 
-  // Market / City cost-of-living tier multiplier
   const cityText = `${signals.city || ""} ${signals.name || ""}`.toLowerCase();
   let marketTier = "Standard Market";
   let cityMultiplier = 1.0;
@@ -620,13 +800,14 @@ function predictParametrically(signals: EventSignals): PriceRangeResolution {
     cityMultiplier = 1.1;
   }
 
-  // Lead-time scarcity adjustment (events < 14 days away often have higher floor / spread)
   let leadTimeLabel = "Unknown";
   let leadMultiplier = 1.0;
   if (signals.date) {
     const parsedDate = Date.parse(signals.date);
     if (!Number.isNaN(parsedDate)) {
-      const daysUntil = Math.round((parsedDate - Date.now()) / (1000 * 60 * 60 * 24));
+      const daysUntil = Math.round(
+        (parsedDate - Date.now()) / (1000 * 60 * 60 * 24)
+      );
       if (daysUntil >= 0 && daysUntil <= 14) {
         leadTimeLabel = `${daysUntil}d (short-notice)`;
         leadMultiplier = 1.15;
@@ -641,8 +822,11 @@ function predictParametrically(signals: EventSignals): PriceRangeResolution {
   }
 
   const totalMult = venueMultiplier * cityMultiplier * leadMultiplier;
-  const minPrice = Math.max(15, Math.round((baseMin * totalMult) / 5) * 5);
-  const maxPrice = Math.max(minPrice + 25, Math.round((baseMax * totalMult) / 10) * 10);
+  const minPrice = Math.max(20, Math.round((baseMin * totalMult) / 5) * 5);
+  const maxPrice = Math.max(
+    minPrice + 30,
+    Math.round((baseMax * totalMult) / 10) * 10
+  );
 
   return {
     minPrice,
@@ -650,11 +834,11 @@ function predictParametrically(signals: EventSignals): PriceRangeResolution {
     currency: signals.currency,
     formatted: formatRange(minPrice, maxPrice, signals.currency),
     source: "predicted-parametric",
-    confidence: signals.venue || signals.city || signals.category ? "medium" : "low",
-    notes: `Predicted via parametric model because live priceRange was unavailable/removed (${signals.category || "General"} × ${venueTier} × ${marketTier}). Add SEATGEEK_CLIENT_ID for live market cross-lookup or an AI key for deeper estimation.`,
+    confidence: "low",
+    notes: `Estimated via parametric model from parsed event details (${signals.category || "Event"} × ${venueTier} × ${marketTier}). Add SEATGEEK_CLIENT_ID for live market prices or GROQ_API_KEY for AI estimation.`,
     parametersUsed: {
       name: signals.name,
-      category: signals.category || "General",
+      category: signals.category,
       venueTier,
       marketTier,
       leadTime: leadTimeLabel,
@@ -664,7 +848,7 @@ function predictParametrically(signals: EventSignals): PriceRangeResolution {
 }
 
 /**
- * Full 4-Stage PriceRange Resolution & Prediction Waterfall
+ * Full 4-Stage PriceRange Resolution & Prediction Waterfall (strict QA gating — never fabricates prices)
  */
 export async function resolveOrPredictPriceRange(options: {
   url: string;
@@ -683,22 +867,19 @@ export async function resolveOrPredictPriceRange(options: {
   };
 }): Promise<PriceRangeResolution> {
   // Stage 1: Direct Schema.org JSON-LD / Hydration / API priceRanges
-  if (options.page && options.page.structuredData.length > 0) {
+  if (options.page && !options.page.blocked && options.page.structuredData.length > 0) {
     const structured = extractFromStructuredData(options.page.structuredData);
     if (structured) return structured;
   }
 
   // Stage 2: Direct Page DOM / AI Extracted Prices
-  const fromRecords = extractFromRecords(options.records);
-  if (fromRecords) return fromRecords;
+  if (!options.page?.blocked) {
+    const fromRecords = extractFromRecords(options.records);
+    if (fromRecords) return fromRecords;
+  }
 
-  // Gather signals from URL, page, records + optional Ticketmaster Discovery API v2 enrichment
-  let signals = parseSignals(
-    options.url,
-    options.page,
-    options.records,
-    options.prompt
-  );
+  // Gather real signals from URL slug, API payload, or unblocked page
+  let signals = parseSignals(options.url, options.page, options.records);
   signals = await enrichFromTicketmasterDiscovery(
     signals,
     options.integrations?.ticketmasterApiKey
@@ -711,10 +892,49 @@ export async function resolveOrPredictPriceRange(options: {
   );
   if (crossMarket) return crossMarket;
 
-  // Stage 4A: AI-Assisted Parameter Prediction
-  const aiPredicted = await predictWithAI(signals, options.aiConfig);
-  if (aiPredicted) return aiPredicted;
+  // Stage 4A: AI-Assisted Parameter Prediction (Groq / Gemini / OpenAI / Anthropic)
+  const aiAttempt = await predictWithAI(signals, options.aiConfig);
+  if (aiAttempt.resolution) return aiAttempt.resolution;
 
-  // Stage 4B: Deterministic Parametric Prediction (always returns a transparent estimate)
-  return predictParametrically(signals);
+  // Stage 4B: Parametric Prediction (ONLY if concrete event parameters exist)
+  const parametric = predictParametricallyIfSupported(signals);
+  if (parametric) return parametric;
+
+  // Honest unavailable state — never invent fake $35 numbers
+  const reasonParts: string[] = [];
+  if (options.page?.blocked) {
+    reasonParts.push("Target site blocked automated scraping.");
+  } else {
+    reasonParts.push("No priceRange found on the page or in structured JSON-LD.");
+  }
+  if (!signals.hasEventContext || !isValidEntityName(signals.name)) {
+    reasonParts.push(
+      "Not enough event metadata (name, venue, city, category) was found to reliably estimate a priceRange."
+    );
+  }
+  if (signals.tmEventId && !process.env.TICKETMASTER_API_KEY && !options.integrations?.ticketmasterApiKey) {
+    reasonParts.push(
+      "Tip: Add a free TICKETMASTER_API_KEY to fetch event metadata for bare Ticketmaster IDs, and SEATGEEK_CLIENT_ID for live market prices."
+    );
+  }
+  if (aiAttempt.aiError) {
+    reasonParts.push(`AI predictor returned: ${aiAttempt.aiError}.`);
+  }
+
+  return {
+    minPrice: null,
+    maxPrice: null,
+    currency: signals.currency,
+    formatted: "Unavailable",
+    source: "unavailable",
+    confidence: "low",
+    notes: reasonParts.join(" "),
+    parametersUsed: {
+      name: signals.name,
+      venue: signals.venue,
+      city: signals.city,
+      category: signals.category,
+      tmEventId: signals.tmEventId,
+    },
+  };
 }

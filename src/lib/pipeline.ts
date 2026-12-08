@@ -16,6 +16,11 @@ function attachPriceRangeToRecords(
   priceRange: NonNullable<ScrapeResult["priceRange"]>,
   url: string
 ): ExtractedRecord[] {
+  // Never fabricate a synthetic row if priceRange is unavailable
+  if (priceRange.source === "unavailable") {
+    return records;
+  }
+
   if (records.length === 0) {
     return [
       {
@@ -74,8 +79,6 @@ export async function runScrape(input: ScrapeInput): Promise<ScrapeResult> {
     });
 
     if (page.blocked) {
-      // Never bypass anti-bot/CAPTCHA gates; if PriceRange workflow is enabled,
-      // transparently fall back to legitimate cross-market / parameter prediction.
       const fallbackPriceRange = shouldResolvePriceRange
         ? await resolveOrPredictPriceRange({
             url: input.url,
@@ -91,6 +94,9 @@ export async function runScrape(input: ScrapeInput): Promise<ScrapeResult> {
         ? attachPriceRangeToRecords([], fallbackPriceRange, input.url)
         : [];
 
+      const hasEstimatedPrice =
+        fallbackPriceRange && fallbackPriceRange.source !== "unavailable";
+
       return {
         url: input.url,
         finalUrl: page.finalUrl,
@@ -99,12 +105,12 @@ export async function runScrape(input: ScrapeInput): Promise<ScrapeResult> {
         techniqueUsed: page.engineUsed,
         escalatedToBrowser: page.escalatedToBrowser,
         detectedStack: page.detectedStack,
-        extractionEngine: fallbackPriceRange
+        extractionEngine: hasEstimatedPrice
           ? `price-workflow:${fallbackPriceRange.source}`
           : "none",
         title: page.title,
-        summary: fallbackPriceRange
-          ? `${page.blockReason || "Direct page access was gated."} Resolved fallback priceRange (${fallbackPriceRange.formatted}) via ${fallbackPriceRange.source}.`
+        summary: hasEstimatedPrice
+          ? `${page.blockReason || "Direct page access was gated."} Fallback priceRange (${fallbackPriceRange.formatted}) resolved via ${fallbackPriceRange.source}.`
           : page.blockReason || "Blocked by target site.",
         records,
         priceRange: fallbackPriceRange,

@@ -135,6 +135,18 @@ export async function fetchViaBrowser(options: BrowserFetchOptions): Promise<Fet
     const finalUrl = page.url() || options.url;
     const statusCode = response?.status() ?? 200;
     const contentType = response?.headers()["content-type"] || "text/html";
+
+    if (
+      statusCode >= 400 &&
+      statusCode !== 403 &&
+      statusCode !== 429 &&
+      statusCode !== 503
+    ) {
+      throw new Error(
+        `Target URL returned HTTP ${statusCode}. Verify the URL is valid and publicly accessible.`
+      );
+    }
+
     const parsed = parseHtmlContent(html, options.cssSelector, statusCode);
 
     return {

@@ -27,12 +27,77 @@ async function run() {
   await assert(
     ssrfRes.status === 200 &&
       ssrfData.result.status === "error" &&
+      ssrfData.result.priceRange === null &&
       ssrfData.result.error.includes("Blocked"),
-    "SSRF guard blocks private/loopback URLs"
+    "SSRF guard blocks private/loopback URLs with null priceRange"
   );
 
-  // 3. General-purpose scrape (non-pricing tags)
-  const genRes = await fetch(`${BASE}/api/scrape`, {
+  // 3. QA Regression: Invalid / nonexistent domain MUST return error & null priceRange (NEVER $35!)
+  const badDomainRes = await fetch(`${BASE}/api/scrape`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      url: "https://this-domain-does-not-exist-qa-9999.invalid/event/123",
+      prompt: "Extract priceRange",
+      tags: ["priceRange"],
+      technique: "http",
+      enablePriceRangeWorkflow: true,
+    }),
+  });
+  const badDomainData = await badDomainRes.json();
+  await assert(
+    badDomainRes.status === 200 &&
+      badDomainData.result.status === "error" &&
+      badDomainData.result.priceRange === null &&
+      badDomainData.result.records.length === 0,
+    "Invalid domain returns error with null priceRange and 0 records (never fabricates $35)"
+  );
+
+  // 4. QA Regression: HTTP 404 URL MUST return error & null priceRange (NEVER $35!)
+  const notFoundRes = await fetch(`${BASE}/api/scrape`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      url: "https://example.com/this-page-does-not-exist-404",
+      prompt: "Extract priceRange",
+      tags: ["priceRange"],
+      technique: "http",
+      enablePriceRangeWorkflow: true,
+    }),
+  });
+  const notFoundData = await notFoundRes.json();
+  await assert(
+    notFoundRes.status === 200 &&
+      notFoundData.result.status === "error" &&
+      notFoundData.result.priceRange === null &&
+      notFoundData.result.records.length === 0 &&
+      notFoundData.result.error.includes("404"),
+    "HTTP 404 URL returns error with null priceRange (never fabricates $35)"
+  );
+
+  // 5. QA Regression: Generic non-event 200 page (example.com) MUST return unavailable (NEVER $35!)
+  const genericRes = await fetch(`${BASE}/api/scrape`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      url: "https://example.com",
+      prompt: "Extract event priceRange",
+      tags: ["name", "priceRange"],
+      technique: "http",
+      enablePriceRangeWorkflow: true,
+    }),
+  });
+  const genericData = await genericRes.json();
+  await assert(
+    genericRes.status === 200 &&
+      genericData.result.status === "success" &&
+      genericData.result.priceRange?.source === "unavailable" &&
+      genericData.result.priceRange?.minPrice === null,
+    "Non-event page returns priceRange=unavailable instead of fabricating $35"
+  );
+
+  // 6. QA Regression: General-purpose scrape with workflow off
+  const genOffRes = await fetch(`${BASE}/api/scrape`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -43,38 +108,16 @@ async function run() {
       enablePriceRangeWorkflow: false,
     }),
   });
-  const genData = await genRes.json();
+  const genOffData = await genOffRes.json();
   await assert(
-    genRes.status === 200 &&
-      genData.result.status === "success" &&
-      genData.result.priceRange === null &&
-      genData.result.records.length > 0,
-    "General-purpose scrape extracts tags cleanly without forcing priceRange"
+    genOffRes.status === 200 &&
+      genOffData.result.status === "success" &&
+      genOffData.result.priceRange === null &&
+      genOffData.result.records.length > 0,
+    "General-purpose scrape extracts tags cleanly when priceRange workflow is disabled"
   );
 
-  // 4. PriceRange prediction waterfall when price is missing
-  const prRes = await fetch(`${BASE}/api/scrape`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      url: "https://example.com/coldplay-los-angeles-sofi-stadium-09-15-2026/event/12345",
-      prompt: "Extract event priceRange for Coldplay stadium concert in Los Angeles",
-      tags: ["name", "priceRange", "minPrice", "maxPrice"],
-      technique: "http",
-      enablePriceRangeWorkflow: true,
-    }),
-  });
-  const prData = await prRes.json();
-  await assert(
-    prRes.status === 200 &&
-      prData.result.priceRange &&
-      typeof prData.result.priceRange.minPrice === "number" &&
-      typeof prData.result.priceRange.maxPrice === "number" &&
-      prData.result.priceRange.source === "predicted-parametric",
-    `PriceRange waterfall predicts transparent range (${prData.result.priceRange?.formatted}, source: ${prData.result.priceRange?.source})`
-  );
-
-  console.log("\nALL SMOKE TESTS PASSED!");
+  console.log("\nALL QA REGRESSION TESTS PASSED!");
 }
 
 run().catch((err) => {

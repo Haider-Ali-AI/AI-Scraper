@@ -39,6 +39,20 @@ export async function fetchViaHttp(
     const bodyText = await response.text();
     const duration = Date.now() - start;
 
+    // Fail fast on non-2xx HTTP errors that are not bot-block status codes (404, 400, 410, 500, etc.)
+    if (
+      response.status >= 400 &&
+      response.status !== 403 &&
+      response.status !== 429 &&
+      response.status !== 503
+    ) {
+      throw new Error(
+        `Target URL returned HTTP ${response.status}${
+          response.statusText ? ` ${response.statusText}` : ""
+        }. Verify the URL is valid and publicly accessible.`
+      );
+    }
+
     // Tier 1: JSON / API response
     const trimmed = bodyText.trim();
     const isJson =

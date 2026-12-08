@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Download, Loader2, Plus, X } from "lucide-react";
 import { AIProviderType, ScrapeResult, ScrapeStrategy } from "@/lib/types";
 import { recordsToCsv, resultToMarkdown } from "@/lib/export/exporters";
@@ -28,6 +28,7 @@ function triggerDownload(content: string, filename: string, mimeType: string) {
 }
 
 export default function SimpleScraper() {
+  const [serverAiProvider, setServerAiProvider] = useState<string | null>(null);
   const [url, setUrl] = useState("");
   const [prompt, setPrompt] = useState(
     "Extract event/item name, priceRange (min and max price), currency, date, venue, and any key details."
@@ -38,7 +39,6 @@ export default function SimpleScraper() {
   const [technique, setTechnique] = useState<ScrapeStrategy>("auto");
   const [enablePriceRangeWorkflow, setEnablePriceRangeWorkflow] = useState(true);
 
-  // Optional keys (collapsed by default)
   const [showSettings, setShowSettings] = useState(false);
   const [aiProvider, setAiProvider] = useState<AIProviderType>("auto");
   const [aiApiKey, setAiApiKey] = useState("");
@@ -50,6 +50,15 @@ export default function SimpleScraper() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ScrapeResult | null>(null);
   const [viewMode, setViewMode] = useState<"table" | "json">("table");
+
+  useEffect(() => {
+    fetch("/api/health")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.aiProvider) setServerAiProvider(d.aiProvider);
+      })
+      .catch(() => {});
+  }, []);
 
   const addTag = () => {
     const cleaned = tagInput
@@ -69,9 +78,10 @@ export default function SimpleScraper() {
   const handleScrape = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setResult(null);
 
     if (!url.trim()) {
-      setError("Please enter a URL to scrape.");
+      setError("Please enter a valid URL to scrape.");
       return;
     }
 
@@ -105,9 +115,11 @@ export default function SimpleScraper() {
       }
 
       const scrapeResult = data.result as ScrapeResult;
-      setResult(scrapeResult);
-      if (scrapeResult.status === "error" && scrapeResult.error) {
-        setError(scrapeResult.error);
+      if (scrapeResult.status === "error") {
+        setError(scrapeResult.error || "Failed to fetch URL.");
+        setResult(null);
+      } else {
+        setResult(scrapeResult);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to scrape URL");
@@ -135,24 +147,61 @@ export default function SimpleScraper() {
     }
   }, [result]);
 
+  const priceStripStyle = useMemo(() => {
+    const src = result?.priceRange?.source;
+    if (!src || src === "unavailable") {
+      return {
+        wrapper: "bg-slate-100 border-slate-200",
+        label: "PriceRange",
+      };
+    }
+    if (src.startsWith("direct")) {
+      return {
+        wrapper: "bg-emerald-50 border-emerald-200",
+        label: "Verified PriceRange",
+      };
+    }
+    if (src.startsWith("cross-market")) {
+      return {
+        wrapper: "bg-sky-50 border-sky-200",
+        label: "Live Market PriceRange",
+      };
+    }
+    return {
+      wrapper: "bg-amber-50 border-amber-200",
+      label: "Estimated PriceRange (Predicted)",
+    };
+  }, [result]);
+
   return (
     <main className="max-w-4xl mx-auto px-4 py-10 space-y-6">
-      <header className="space-y-1">
-        <h1 className="text-2xl font-semibold text-slate-900">
-          AI Web Scraper
-        </h1>
-        <p className="text-sm text-slate-600">
-          General-purpose scraper for any webpage or API — extract custom tags via AI prompt, with built-in{" "}
-          <code className="text-xs bg-slate-200/70 px-1 py-0.5 rounded">priceRange</code>{" "}
-          retrieval &amp; prediction (e.g. Ticketmaster).
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold text-slate-900">
+            AI Web Scraper
+          </h1>
+          <p className="text-sm text-slate-600">
+            General-purpose scraper for any webpage or API — extract custom tags via AI prompt, with{" "}
+            <code className="text-xs bg-slate-200/70 px-1 py-0.5 rounded">priceRange</code>{" "}
+            retrieval &amp; prediction.
+          </p>
+        </div>
+        {serverAiProvider && (
+          <span className="text-xs px-2.5 py-1 rounded-full border border-slate-200 bg-white text-slate-600">
+            Server AI:{" "}
+            <strong className="text-slate-900">
+              {serverAiProvider === "heuristic"
+                ? "none (heuristic)"
+                : serverAiProvider}
+            </strong>
+          </span>
+        )}
       </header>
 
       <form
         onSubmit={handleScrape}
         className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm space-y-5"
       >
-        {/* 1. Target URL */}
         <div className="space-y-1.5">
           <label
             htmlFor="scrape-url"
@@ -171,7 +220,6 @@ export default function SimpleScraper() {
           />
         </div>
 
-        {/* 2. AI Prompt */}
         <div className="space-y-1.5">
           <label
             htmlFor="ai-prompt"
@@ -189,7 +237,6 @@ export default function SimpleScraper() {
           />
         </div>
 
-        {/* 3. Tags to Scrape */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <label className="block text-sm font-medium text-slate-800">
@@ -260,7 +307,6 @@ export default function SimpleScraper() {
           </div>
         </div>
 
-        {/* 4. Scraping Technique */}
         <div className="space-y-1.5">
           <label className="block text-sm font-medium text-slate-800">
             Scraping Technique
@@ -297,7 +343,6 @@ export default function SimpleScraper() {
           </div>
         </div>
 
-        {/* PriceRange Resolution & Prediction Workflow Toggle */}
         <label className="flex items-start gap-2.5 p-3 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer">
           <input
             type="checkbox"
@@ -310,12 +355,11 @@ export default function SimpleScraper() {
               Enable PriceRange Retrieval &amp; Prediction Workflow
             </span>
             <p className="text-slate-500 mt-0.5">
-              Waterfall: JSON-LD / Hydration → Page DOM → Cross-Market SeatGeek API (if key set) → AI / Parametric prediction when sites like Ticketmaster omit <code className="text-[11px]">priceRanges</code>.
+              Waterfall: JSON-LD / Hydration → Page DOM → Cross-Market SeatGeek API (if key set) → AI / Parametric prediction (only when real event parameters exist).
             </p>
           </div>
         </label>
 
-        {/* Optional API Keys */}
         <div className="pt-1 border-t border-slate-100">
           <button
             type="button"
@@ -403,7 +447,6 @@ export default function SimpleScraper() {
           )}
         </div>
 
-        {/* Submit */}
         <div className="flex items-center justify-end">
           <button
             type="submit"
@@ -416,16 +459,23 @@ export default function SimpleScraper() {
         </div>
       </form>
 
-      {/* Error */}
+      {/* Hard Error Banner (404, invalid URL, DNS failure, etc.) */}
       {error && (
         <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">
-          {error}
+          <strong>Scrape Failed:</strong> {error}
         </div>
       )}
 
       {/* Results & Downloads */}
       {result && (
         <section className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          {result.status === "blocked" && (
+            <div className="px-5 py-3 bg-amber-50 border-b border-amber-200 text-xs text-amber-900">
+              <strong>Direct Page Blocked:</strong>{" "}
+              {result.error || "Target site gated automated scraping (HTTP 403 / WAF)."}
+            </div>
+          )}
+
           <div className="p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">
@@ -513,21 +563,24 @@ export default function SimpleScraper() {
             </div>
           </div>
 
-          {/* PriceRange Resolution / Prediction Summary Strip */}
           {result.priceRange && (
-            <div className="px-5 py-3 bg-emerald-50/70 border-b border-emerald-200/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div
+              className={`px-5 py-3 border-b flex flex-wrap items-center justify-between gap-2 text-xs ${priceStripStyle.wrapper}`}
+            >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-slate-900">
-                  PriceRange: {result.priceRange.formatted}
+                  {priceStripStyle.label}: {result.priceRange.formatted}
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 font-mono text-[11px]">
                   {result.priceRange.source}
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600 text-[11px]">
-                  confidence: {result.priceRange.confidence}
-                </span>
+                {result.priceRange.source !== "unavailable" && (
+                  <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600 text-[11px]">
+                    confidence: {result.priceRange.confidence}
+                  </span>
+                )}
               </div>
-              <p className="text-slate-600 w-full">{result.priceRange.notes}</p>
+              <p className="text-slate-700 w-full">{result.priceRange.notes}</p>
             </div>
           )}
 
@@ -570,7 +623,7 @@ export default function SimpleScraper() {
               </div>
             ) : (
               <div className="p-8 text-center text-xs text-slate-500">
-                No rows extracted. Try Headless Browser mode or add an AI API key.
+                No rows extracted.
               </div>
             )
           ) : (
