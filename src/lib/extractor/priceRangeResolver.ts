@@ -589,21 +589,26 @@ ${JSON.stringify({
         /\/$/,
         ""
       )}/chat/completions`;
+      const modelName =
+        active.model ||
+        (active.provider === "groq" ? "openai/gpt-oss-20b" : "gpt-4o-mini");
+      const reqBody: Record<string, unknown> = {
+        model: modelName,
+        temperature: 0.2,
+        max_tokens: 240,
+        response_format: { type: "json_object" },
+        messages: [{ role: "user", content: prompt }],
+      };
+      if (active.provider === "groq" && modelName.includes("gpt-oss")) {
+        reqBody.reasoning_effort = "low";
+      }
       const res = await fetch(endpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${active.apiKey}`,
         },
-        body: JSON.stringify({
-          model:
-            active.model ||
-            (active.provider === "groq" ? "llama-3.1-8b-instant" : "gpt-4o-mini"),
-          temperature: 0.2,
-          max_tokens: 220,
-          response_format: { type: "json_object" },
-          messages: [{ role: "user", content: prompt }],
-        }),
+        body: JSON.stringify(reqBody),
         signal: AbortSignal.timeout(10000),
       });
       if (!res.ok) {

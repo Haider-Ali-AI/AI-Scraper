@@ -382,7 +382,7 @@ export default function SimpleScraper() {
                     className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   >
                     <option value="auto">Auto (Env Var / Heuristic)</option>
-                    <option value="groq">Groq (llama-3.1-8b-instant — least tokens)</option>
+                    <option value="groq">Groq (openai/gpt-oss-20b — fast &amp; low tokens)</option>
                     <option value="gemini">Google Gemini</option>
                     <option value="openai">OpenAI / Compatible</option>
                     <option value="anthropic">Anthropic Claude</option>
@@ -409,7 +409,7 @@ export default function SimpleScraper() {
                     type="text"
                     value={aiModel}
                     onChange={(e) => setAiModel(e.target.value)}
-                    placeholder="e.g. llama-3.1-8b-instant"
+                    placeholder="e.g. openai/gpt-oss-20b"
                     className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   />
                 </div>

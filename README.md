@@ -7,7 +7,7 @@ A simple, stateless, **24/7 Vercel-ready** general-purpose web scraper with cust
 1. **General-Purpose Tag & Prompt Extraction**
    - Enter any **URL**, write any **AI Prompt**, define any **Tags / Fields** to extract, and optionally scope by **HTML / CSS tags** (`main`, `table`, `.event-card`).
    - Supports **4 scraping techniques**: `Auto (All Stacks)`, `HTTP / HTML`, `Headless Browser` (JS/SPA via `puppeteer-core` + `@sparticuz/chromium`), and `JSON API`.
-   - **Low-Token AI Extraction (Groq Ready)**: Optimized compact page context (~1,200–1,600 input tokens max, `max_tokens: 900`) defaulting to Groq's **`llama-3.1-8b-instant`** (highest free-tier quota: 500k tokens/day, ~560 tok/s, native JSON mode).
+   - **Low-Token AI Extraction (Groq Ready)**: Optimized compact page context (~1,200–1,600 input tokens max, `max_tokens: 900`, `reasoning_effort: "low"`) defaulting to Groq's **`openai/gpt-oss-20b`**.
    - Download outputs as **CSV**, **JSON**, or **Markdown**.
 
 2. **4-Stage `priceRange` Retrieval & Prediction Waterfall**
@@ -29,4 +29,4 @@ Open `http://localhost:3001`. *(Runs on port `3001` by default to avoid conflict
 ## Deploy 24/7 to Vercel
 
 1. Push `supply-chain-scraper/` to GitHub and import it at [vercel.com/new](https://vercel.com/new) (or run `npx.cmd vercel --prod`).
-2. In **Vercel → Project Settings → Environment Variables**, add `GROQ_API_KEY` (and optionally `GROQ_MODEL=llama-3.1-8b-instant`, `SEATGEEK_CLIENT_ID`, `TICKETMASTER_API_KEY`).
+2. In **Vercel → Project Settings → Environment Variables**, add `GROQ_API_KEY` (and optionally `GROQ_MODEL=openai/gpt-oss-20b`, `SEATGEEK_CLIENT_ID`, `TICKETMASTER_API_KEY`).

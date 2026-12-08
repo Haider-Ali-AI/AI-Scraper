@@ -33,7 +33,7 @@ export interface ResolvedProvider {
 }
 
 const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
-const DEFAULT_GROQ_MODEL = "llama-3.1-8b-instant";
+const DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b";
 
 export function resolveActiveAIProvider(aiConfig?: {
   provider?: AIProviderType;
@@ -274,22 +274,27 @@ async function callOpenAICompatible(
   const endpoint = `${(
     provider.baseUrl || "https://api.openai.com/v1"
   ).replace(/\/$/, "")}/chat/completions`;
+  const modelName = provider.model || DEFAULT_GROQ_MODEL;
+  const payload: Record<string, unknown> = {
+    model: modelName,
+    temperature: 0.1,
+    max_tokens: 900,
+    response_format: { type: "json_object" },
+    messages: [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt },
+    ],
+  };
+  if (provider.provider === "groq" && modelName.includes("gpt-oss")) {
+    payload.reasoning_effort = "low";
+  }
   const res = await fetch(endpoint, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${provider.apiKey}`,
     },
-    body: JSON.stringify({
-      model: provider.model || DEFAULT_GROQ_MODEL,
-      temperature: 0.1,
-      max_tokens: 900,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt },
-      ],
-    }),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) {
     throw new Error(
