@@ -28,7 +28,11 @@ function triggerDownload(content: string, filename: string, mimeType: string) {
 }
 
 export default function SimpleScraper() {
-  const [serverAiProvider, setServerAiProvider] = useState<string | null>(null);
+  const [serverHealth, setServerHealth] = useState<{
+    aiProvider: string;
+    ticketmasterApiConfigured?: boolean;
+    seatgeekConfigured?: boolean;
+  } | null>(null);
   const [url, setUrl] = useState("");
   const [prompt, setPrompt] = useState(
     "Extract event/item name, priceRange (min and max price), currency, date, venue, and any key details."
@@ -55,7 +59,7 @@ export default function SimpleScraper() {
     fetch("/api/health")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d?.aiProvider) setServerAiProvider(d.aiProvider);
+        if (d?.aiProvider) setServerHealth(d);
       })
       .catch(() => {});
   }, []);
@@ -186,15 +190,29 @@ export default function SimpleScraper() {
             retrieval &amp; prediction.
           </p>
         </div>
-        {serverAiProvider && (
-          <span className="text-xs px-2.5 py-1 rounded-full border border-slate-200 bg-white text-slate-600">
-            Server AI:{" "}
-            <strong className="text-slate-900">
-              {serverAiProvider === "heuristic"
-                ? "none (heuristic)"
-                : serverAiProvider}
-            </strong>
-          </span>
+        {serverHealth && (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="px-2.5 py-1 rounded-full border border-slate-200 bg-white text-slate-600">
+              AI:{" "}
+              <strong className="text-slate-900">
+                {serverHealth.aiProvider === "heuristic"
+                  ? "none"
+                  : serverHealth.aiProvider}
+              </strong>
+            </span>
+            <span className="px-2.5 py-1 rounded-full border border-slate-200 bg-white text-slate-600">
+              TM API:{" "}
+              <strong className="text-slate-900">
+                {serverHealth.ticketmasterApiConfigured ? "ready" : "not set"}
+              </strong>
+            </span>
+            <span className="px-2.5 py-1 rounded-full border border-slate-200 bg-white text-slate-600">
+              SeatGeek:{" "}
+              <strong className="text-slate-900">
+                {serverHealth.seatgeekConfigured ? "ready" : "not set"}
+              </strong>
+            </span>
+          </div>
         )}
       </header>
 

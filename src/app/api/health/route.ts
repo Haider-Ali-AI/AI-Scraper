@@ -11,6 +11,9 @@ export async function GET() {
   return NextResponse.json({
     status: "ok",
     aiProvider: ai.provider,
+    aiModel: ai.model || null,
     browserEngine: browser.mode,
+    ticketmasterApiConfigured: Boolean(process.env.TICKETMASTER_API_KEY),
+    seatgeekConfigured: Boolean(process.env.SEATGEEK_CLIENT_ID),
   });
 }

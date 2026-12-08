@@ -350,6 +350,22 @@ function parseSignals(
 
   // Pull from Ticketmaster Discovery API JSON if rawJson is present
   if (page?.rawJson && typeof page.rawJson === "object") {
+    const firstArrayItem = Array.isArray(page.rawJson)
+      ? (page.rawJson[0] as Record<string, unknown> | undefined)
+      : undefined;
+    if (firstArrayItem && typeof firstArrayItem === "object") {
+      if (typeof firstArrayItem.name === "string" && isValidEntityName(firstArrayItem.name)) {
+        signals.name = firstArrayItem.name;
+        signals.hasEventContext = true;
+      }
+      if (typeof firstArrayItem.venue === "string") signals.venue = firstArrayItem.venue;
+      if (typeof firstArrayItem.city === "string") signals.city = firstArrayItem.city;
+      if (typeof firstArrayItem.country === "string") signals.country = firstArrayItem.country;
+      if (typeof firstArrayItem.category === "string") signals.category = firstArrayItem.category;
+      if (typeof firstArrayItem.genre === "string") signals.genre = firstArrayItem.genre;
+      if (typeof firstArrayItem.date === "string") signals.date = firstArrayItem.date;
+    }
+
     const root = page.rawJson as Record<string, unknown>;
     const embedded = root._embedded as Record<string, unknown> | undefined;
     const ev = (

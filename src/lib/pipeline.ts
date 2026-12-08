@@ -1,5 +1,9 @@
-import { ExtractedRecord, ScrapeInput, ScrapeResult } from "./types";
+import { ExtractedRecord, FetchedPage, ScrapeInput, ScrapeResult } from "./types";
 import { fetchTargetPage } from "./scraper";
+import {
+  fetchViaTicketmasterDiscoveryApi,
+  isTicketmasterWebUrl,
+} from "./scraper/ticketmasterApiAdapter";
 import { extractStructuredData } from "./extractor/aiExtractor";
 import { resolveOrPredictPriceRange } from "./extractor/priceRangeResolver";
 
@@ -71,14 +75,31 @@ export async function runScrape(input: ScrapeInput): Promise<ScrapeResult> {
   const scrapedAt = new Date().toISOString();
   const shouldResolvePriceRange = wantsPriceRange(input);
 
+  const tmKey =
+    input.integrations?.ticketmasterApiKey || process.env.TICKETMASTER_API_KEY;
+  const isTmUrl = isTicketmasterWebUrl(input.url);
+
   try {
-    const page = await fetchTargetPage({
-      url: input.url,
-      strategy: input.technique,
-      cssSelector: input.htmlTagSelector,
-    });
+    let page: FetchedPage | null = null;
+
+    // Sanctioned fast-path: route Ticketmaster web URLs through official Discovery API v2 when key is available
+    if (isTmUrl && tmKey) {
+      page = await fetchViaTicketmasterDiscoveryApi(input.url, tmKey);
+    }
+
+    if (!page) {
+      page = await fetchTargetPage({
+        url: input.url,
+        strategy: input.technique,
+        cssSelector: input.htmlTagSelector,
+      });
+    }
 
     if (page.blocked) {
+      const tmHint =
+        isTmUrl && !tmKey
+          ? " Add a free TICKETMASTER_API_KEY (instant at developer.ticketmaster.com) to route Ticketmaster URLs through the official Discovery API v2 instead of HTML scraping."
+          : "";
       const fallbackPriceRange = shouldResolvePriceRange
         ? await resolveOrPredictPriceRange({
             url: input.url,
@@ -101,7 +122,7 @@ export async function runScrape(input: ScrapeInput): Promise<ScrapeResult> {
         url: input.url,
         finalUrl: page.finalUrl,
         status: "blocked",
-        error: page.blockReason || "Target page blocked automated access.",
+        error: `${page.blockReason || "Target page blocked automated access."}${tmHint}`,
         techniqueUsed: page.engineUsed,
         escalatedToBrowser: page.escalatedToBrowser,
         detectedStack: page.detectedStack,
