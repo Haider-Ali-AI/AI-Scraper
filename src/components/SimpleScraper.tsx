@@ -1,9 +1,15 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Download, Loader2, Plus, X } from "lucide-react";
+import { Download, ExternalLink, Loader2, Plus, X } from "lucide-react";
 import { AIProviderType, ScrapeResult, ScrapeStrategy } from "@/lib/types";
 import { recordsToCsv, resultToMarkdown } from "@/lib/export/exporters";
+import {
+  formatPriceRange,
+  formatRelativeTime,
+  getPriceBadge,
+  PriceRangeLike,
+} from "@/lib/priceFormat";
 
 const DEFAULT_TAGS = [
   "name",
@@ -54,6 +60,8 @@ export default function SimpleScraper() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ScrapeResult | null>(null);
   const [viewMode, setViewMode] = useState<"table" | "json">("table");
+  const [priceSort, setPriceSort] = useState<"none" | "asc" | "desc">("none");
+  const [includeTbaPrices, setIncludeTbaPrices] = useState(true);
 
   useEffect(() => {
     fetch("/api/health")
@@ -141,6 +149,34 @@ export default function SimpleScraper() {
       }, new Set<string>())
     );
   }, [result]);
+
+  const displayedRecords = useMemo(() => {
+    if (!result) return [];
+    const getMinPrice = (row: Record<string, string | number | boolean | null>): number | null => {
+      const val = row.minPrice ?? row.min_price;
+      if (typeof val === "number" && Number.isFinite(val)) return val;
+      if (typeof val === "string") {
+        const parsed = Number.parseFloat(val.replace(/[^0-9.]/g, ""));
+        return Number.isFinite(parsed) ? parsed : null;
+      }
+      return null;
+    };
+
+    const filtered = includeTbaPrices
+      ? result.records
+      : result.records.filter((row) => getMinPrice(row) !== null);
+
+    if (priceSort === "none") return filtered;
+
+    return [...filtered].sort((a, b) => {
+      const pa = getMinPrice(a);
+      const pb = getMinPrice(b);
+      if (pa === null && pb === null) return 0;
+      if (pa === null) return 1;
+      if (pb === null) return -1;
+      return priceSort === "asc" ? pa - pb : pb - pa;
+    });
+  }, [result, includeTbaPrices, priceSort]);
 
   const safeSlug = useMemo(() => {
     if (!result) return "scrape-data";
@@ -581,29 +617,84 @@ export default function SimpleScraper() {
             </div>
           </div>
 
-          {result.priceRange && (
-            <div
-              className={`px-5 py-3 border-b flex flex-wrap items-center justify-between gap-2 text-xs ${priceStripStyle.wrapper}`}
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold text-slate-900">
-                  {priceStripStyle.label}: {result.priceRange.formatted}
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 font-mono text-[11px]">
-                  {result.priceRange.source}
-                </span>
-                {result.priceRange.source !== "unavailable" && (
-                  <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600 text-[11px]">
-                    confidence: {result.priceRange.confidence}
+          {result.priceRange && (() => {
+            const pr = result.priceRange as unknown as PriceRangeLike & {
+              notes?: string;
+            };
+            const formattedPrice = formatPriceRange(pr);
+            const isUnavailable = pr.source === "unavailable" || pr.minPrice === null;
+            const badge = getPriceBadge(pr);
+            const freshness = formatRelativeTime(pr.fetchedAt ?? result.scrapedAt);
+            const targetUrl = result.finalUrl || result.url;
+
+            return (
+              <div
+                className={`px-5 py-3 border-b flex flex-wrap items-center justify-between gap-2 text-xs ${priceStripStyle.wrapper}`}
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`font-semibold ${
+                      isUnavailable ? "text-slate-500" : "text-slate-900"
+                    }`}
+                  >
+                    {formattedPrice}
                   </span>
+                  {badge && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                        badge.variant === "verified"
+                          ? "bg-emerald-600 text-white"
+                          : "bg-white border border-slate-300 text-slate-700"
+                      }`}
+                    >
+                      {badge.label}
+                    </span>
+                  )}
+                  <span className="text-[11px] text-slate-500">{freshness}</span>
+                </div>
+                <a
+                  href={targetUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-900 text-white text-[11px] font-medium hover:bg-slate-800 transition-colors"
+                >
+                  Buy on Ticketmaster
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+                {pr.notes && (
+                  <p className="text-slate-700 w-full">{pr.notes}</p>
                 )}
               </div>
-              <p className="text-slate-700 w-full">{result.priceRange.notes}</p>
-            </div>
-          )}
+            );
+          })()}
 
-          <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
-            {result.summary}
+          <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <span>{result.summary}</span>
+            {result.records.length > 0 && viewMode === "table" && (
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={includeTbaPrices}
+                    onChange={(e) => setIncludeTbaPrices(e.target.checked)}
+                    className="rounded border-slate-300"
+                  />
+                  <span>Include TBA prices</span>
+                </label>
+                <select
+                  value={priceSort}
+                  onChange={(e) =>
+                    setPriceSort(e.target.value as "none" | "asc" | "desc")
+                  }
+                  aria-label="Sort by price"
+                  className="px-2 py-1 rounded border border-slate-200 bg-white text-slate-700 text-xs"
+                >
+                  <option value="none">Sort: Default</option>
+                  <option value="asc">Price: Low to High</option>
+                  <option value="desc">Price: High to Low</option>
+                </select>
+              </div>
+            )}
           </div>
 
           {viewMode === "table" ? (
@@ -623,7 +714,7 @@ export default function SimpleScraper() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {result.records.map((row, idx) => (
+                    {displayedRecords.map((row, idx) => (
                       <tr key={idx} className="hover:bg-slate-50/70">
                         {columns.map((col) => (
                           <td
