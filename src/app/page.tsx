@@ -1,5 +1,5 @@
-import SimpleScraper from "@/components/SimpleScraper";
+import PresaleExplorer from "@/components/PresaleExplorer";
 
 export default function HomePage() {
-  return <SimpleScraper />;
+  return <PresaleExplorer />;
 }

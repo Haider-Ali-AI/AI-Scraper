@@ -44,6 +44,12 @@ export function getPriceBadge(priceRange: PriceRangeLike | null | undefined): Pr
   if (!priceRange || priceRange.source === "unavailable") {
     return null;
   }
+  if (priceRange.source === "seatgeek_market") {
+    return { label: "SeatGeek Market Price", variant: "venue" };
+  }
+  if (priceRange.source === "web_page_text") {
+    return { label: "Web-sourced", variant: "venue" };
+  }
   if (priceRange.verified === true || priceRange.source === "ticketmaster_inventory_api") {
     return { label: "Verified via Ticketmaster", variant: "verified" };
   }
