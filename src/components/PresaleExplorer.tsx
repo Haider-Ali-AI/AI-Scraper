@@ -559,7 +559,12 @@ export default function PresaleExplorer() {
                         (/ticketmaster\./i.test(ev.url)
                           ? ev.url
                           : `https://www.ticketmaster.com/search?q=${encodeURIComponent(
-                              [ev.name, ev.city].filter(Boolean).join(" ")
+                              keyword.trim() ||
+                                ev.name
+                                  .split(/\s*[|–—:]\s*/)[0]
+                                  .replace(/^(how much are|get|buy)\s+/i, "")
+                                  .replace(/\s+tickets?.*$/i, "")
+                                  .trim()
                             )}`)
                       }
                       target="_blank"
