@@ -8,6 +8,7 @@ export interface PresaleEventItem {
   id: string;
   name: string;
   url: string;
+  ticketmasterUrl?: string;
   date: string | null;
   venue: string | null;
   summary?: string;

@@ -554,7 +554,14 @@ export default function PresaleExplorer() {
                       {jsonOpen ? "Hide JSON" : "View JSON"}
                     </button>
                     <a
-                      href={ev.url}
+                      href={
+                        ev.ticketmasterUrl ||
+                        (/ticketmaster\./i.test(ev.url)
+                          ? ev.url
+                          : `https://www.ticketmaster.com/search?q=${encodeURIComponent(
+                              [ev.name, ev.city].filter(Boolean).join(" ")
+                            )}`)
+                      }
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-800"
