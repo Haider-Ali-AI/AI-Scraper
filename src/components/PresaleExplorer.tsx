@@ -300,15 +300,27 @@ export default function PresaleExplorer() {
       )}
 
       {/* Two-Tab Input Area */}
-      <section className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <div className="flex border-b border-slate-200 bg-slate-50 px-4 pt-2 gap-2">
+      <section
+        className={`rounded-xl border shadow-sm overflow-hidden ${
+          darkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"
+        }`}
+      >
+        <div
+          className={`flex border-b px-4 pt-2 gap-2 ${
+            darkMode ? "border-slate-800 bg-slate-950/60" : "border-slate-200 bg-slate-50"
+          }`}
+        >
           <button
             type="button"
             onClick={() => setActiveTab("search")}
             className={`px-4 py-2 text-xs font-medium rounded-t-lg border-b-2 transition-colors ${
               activeTab === "search"
-                ? "border-slate-900 text-slate-900 bg-white"
-                : "border-transparent text-slate-600 hover:text-slate-900"
+                ? darkMode
+                  ? "border-emerald-400 text-white bg-slate-900"
+                  : "border-slate-900 text-slate-900 bg-white"
+                : darkMode
+                  ? "border-transparent text-slate-400 hover:text-slate-200"
+                  : "border-transparent text-slate-600 hover:text-slate-900"
             }`}
           >
             Search US Events
@@ -318,8 +330,12 @@ export default function PresaleExplorer() {
             onClick={() => setActiveTab("direct")}
             className={`px-4 py-2 text-xs font-medium rounded-t-lg border-b-2 transition-colors ${
               activeTab === "direct"
-                ? "border-slate-900 text-slate-900 bg-white"
-                : "border-transparent text-slate-600 hover:text-slate-900"
+                ? darkMode
+                  ? "border-emerald-400 text-white bg-slate-900"
+                  : "border-slate-900 text-slate-900 bg-white"
+                : darkMode
+                  ? "border-transparent text-slate-400 hover:text-slate-200"
+                  : "border-transparent text-slate-600 hover:text-slate-900"
             }`}
           >
             Direct Endpoint Lookup
@@ -481,12 +497,14 @@ export default function PresaleExplorer() {
             return (
               <article
                 key={ev.id}
-                className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3"
+                className={`rounded-xl border p-5 shadow-sm space-y-3 ${
+                  darkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"
+                }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1">
-                    <h3 className="text-base font-semibold text-slate-900">{ev.name}</h3>
-                    <p className="text-xs text-slate-600">
+                    <h3 className={`text-base font-semibold ${darkMode ? "text-white" : "text-slate-900"}`}>{ev.name}</h3>
+                    <p className={`text-xs ${darkMode ? "text-slate-400" : "text-slate-600"}`}>
                       {[ev.venue, [ev.city, ev.state].filter(Boolean).join(", "), ev.date]
                         .filter(Boolean)
                         .join(" • ")}
@@ -496,7 +514,11 @@ export default function PresaleExplorer() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={`text-sm font-semibold ${
-                        isUnavailable ? "text-slate-500" : "text-slate-900"
+                        isUnavailable
+                          ? "text-slate-500"
+                          : darkMode
+                            ? "text-emerald-400"
+                            : "text-slate-900"
                       }`}
                     >
                       {formattedPrice}
