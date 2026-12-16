@@ -105,11 +105,11 @@ export default function PresaleExplorer() {
 
   const liveEndpointPath = useMemo(() => {
     const val = directInput.trim();
-    if (!val) return "/api/prices?eventId=vvG1zZ91234567";
+    if (!val) return "/api/price-range?eventId=0A0065733A9DA83D";
     if (/^https?:\/\//i.test(val)) {
-      return `/api/prices?url=${encodeURIComponent(val)}`;
+      return `/api/price-range?url=${encodeURIComponent(val)}`;
     }
-    return `/api/prices?eventId=${encodeURIComponent(val)}`;
+    return `/api/price-range?eventId=${encodeURIComponent(val)}`;
   }, [directInput]);
 
   const buildHeaders = (): HeadersInit => {
@@ -158,9 +158,40 @@ export default function PresaleExplorer() {
     setHasSearched(true);
     try {
       const res = await fetch(liveEndpointPath, { headers: buildHeaders() });
-      const data = await safeParseJson<{ events?: PresaleEventItem[]; notes?: string[] }>(res);
-      setEvents(data.events || []);
-      setNotes(data.notes || []);
+      const data = await safeParseJson<{
+        eventId?: string | null;
+        minPrice: number | null;
+        maxPrice: number | null;
+        currency: string;
+        source: string;
+        verified: boolean;
+        fetchedAt: string;
+      }>(res);
+      const rawVal = directInput.trim();
+      const resolvedUrl = /^https?:\/\//i.test(rawVal)
+        ? rawVal
+        : `https://www.ticketmaster.com/event/${encodeURIComponent(data.eventId || rawVal)}`;
+      setEvents([
+        {
+          id: data.eventId || rawVal,
+          name: data.eventId ? `Ticketmaster Event ${data.eventId}` : rawVal,
+          url: resolvedUrl,
+          ticketmasterUrl: resolvedUrl,
+          date: null,
+          venue: null,
+          city: null,
+          state: null,
+          priceRange: {
+            minPrice: data.minPrice,
+            maxPrice: data.maxPrice,
+            currency: data.currency,
+            source: data.source,
+            verified: data.verified,
+            fetchedAt: data.fetchedAt,
+          },
+        },
+      ]);
+      setNotes([]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to fetch price range");
       setEvents([]);

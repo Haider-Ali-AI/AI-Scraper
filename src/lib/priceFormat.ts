@@ -50,13 +50,18 @@ export function getPriceBadge(priceRange: PriceRangeLike | null | undefined): Pr
   if (priceRange.source === "web_page_text") {
     return { label: "Web-sourced", variant: "venue" };
   }
-  if (priceRange.verified === true || priceRange.source === "ticketmaster_inventory_api") {
+  if (
+    priceRange.verified === true ||
+    priceRange.source === "ticketmaster_inventory_api" ||
+    priceRange.source === "apify_ticketmaster"
+  ) {
     return { label: "Verified via Ticketmaster", variant: "verified" };
   }
   if (
     priceRange.verified === false ||
     priceRange.source === "venue_json_ld" ||
-    priceRange.source === "venue_text_parse"
+    priceRange.source === "venue_text_parse" ||
+    priceRange.source === "obscura_js_render"
   ) {
     return { label: "Venue Box Office", variant: "venue" };
   }

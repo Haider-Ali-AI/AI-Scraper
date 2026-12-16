@@ -14,11 +14,13 @@
   },
   "dependencies": {
     "@sparticuz/chromium": "^133.0.0",
+    "apify-client": "^3.0.0",
     "cheerio": "^1.0.0",
     "got-scraping": "^4.2.2",
     "lucide-react": "^0.475.0",
     "next": "^15.2.4",
     "playwright": "^1.65.2",
+    "playwright-core": "^1.66.0",
     "puppeteer-core": "^24.4.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -34,5 +36,3 @@
     "typescript": "^5.8.2"
   }
 }
-
-
